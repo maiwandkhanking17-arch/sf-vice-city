@@ -1,0 +1,23 @@
+name: Build SF Vice City 3D (Pure C++ APK)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-linux-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Raylib deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - name: Compile C++17 Logic Check
+        run: |
+          g++ -std=c++17 -Wall src/main.cpp -o sf_vice_city_cli
+          echo "Pure C++17 CLI engine compiled cleanly!"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sf-vice-city-linux-cli
+          path: sf_vice_city_cli
