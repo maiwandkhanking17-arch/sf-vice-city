@@ -5,19 +5,109 @@ on:
     branches: [ main ]
 
 jobs:
-  build-linux-verify:
+  build-android-apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Raylib deps
+
+      - name: Setup Android NDK & Build Tools
+        id: sdk
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
-      - name: Compile C++17 Logic Check
+          SDK="$ANDROID_HOME"
+          BUILD_TOOLS=$(ls -1 "$SDK/build-tools" | sort -V | tail -n 1)
+          PLATFORM=$(ls -1 "$SDK/platforms" | grep '^android-' | sort -V | tail -n 1)
+          NDK=$(ls -1 "$SDK/ndk" | sort -V | tail -n 1)
+          echo "SDK=$SDK" >> $GITHUB_OUTPUT
+          echo "BT=$SDK/build-tools/$BUILD_TOOLS" >> $GITHUB_OUTPUT
+          echo "PLATFORM_JAR=$SDK/platforms/$PLATFORM/android.jar" >> $GITHUB_OUTPUT
+          echo "NDK=$SDK/ndk/$NDK" >> $GITHUB_OUTPUT
+          echo "Using $BUILD_TOOLS | $PLATFORM | NDK $NDK"
+
+      - name: Fetch Raylib 5.5
+        run: git clone --depth 1 --branch 5.5 https://github.com/raysan5/raylib.git /tmp/raylib
+
+      - name: Compile Pure C++ 3D Native Library (arm64-v8a)
         run: |
-          g++ -std=c++17 -Wall src/main.cpp -o sf_vice_city_cli
-          echo "Pure C++17 CLI engine compiled cleanly!"
-      - uses: actions/upload-artifact@v4
+          NDK="${{ steps.sdk.outputs.NDK }}"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TC/aarch64-linux-android24-clang"
+          CXX="$TC/aarch64-linux-android24-clang++"
+          RAYLIB="/tmp/raylib/src"
+          GLUE="$NDK/sources/android/native_app_glue"
+          mkdir -p /tmp/obj apk_build/lib/arm64-v8a
+
+          CFLAGS="-O2 -fPIC -DPLATFORM_ANDROID -DGRAPHICS_API_OPENGL_ES2 -I$RAYLIB -I$GLUE"
+          for src in rcore rshapes rtextures rtext rmodels raudio utils; do
+            "$CC" $CFLAGS -c "$RAYLIB/${src}.c" -o "/tmp/obj/${src}.o"
+          done
+          "$CC" -O2 -fPIC -I"$GLUE" -c "$GLUE/android_native_app_glue.c" -o /tmp/obj/glue.o
+
+          "$CXX" -std=c++17 -O2 -shared -fPIC \
+            -DPLATFORM_ANDROID -DGRAPHICS_API_OPENGL_ES2 \
+            -I"$RAYLIB" -I"$GLUE" \
+            android_app/src/main.cpp /tmp/obj/*.o \
+            -o apk_build/lib/arm64-v8a/libmain.so \
+            -u ANativeActivity_onCreate \
+            -static-libstdc++ \
+            -landroid -llog -lEGL -lGLESv2 -lOpenSLES -lm -ldl
+
+      - name: Package & Sign APK
+        run: |
+          BT="${{ steps.sdk.outputs.BT }}"
+          PLATFORM_JAR="${{ steps.sdk.outputs.PLATFORM_JAR }}"
+
+          cat << 'XML' > apk_build/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.themkz.sfvicecity"
+              android:versionCode="1"
+              android:versionName="1.0">
+              <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+              <application
+                  android:label="SF Vice City 3D"
+                  android:hasCode="false"
+                  android:allowBackup="false">
+                  <activity
+                      android:name="android.app.NativeActivity"
+                      android:exported="true"
+                      android:screenOrientation="landscape"
+                      android:configChanges="orientation|keyboardHidden|screenSize">
+                      <meta-data android:name="android.app.lib_name" android:value="main" />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          XML
+
+          "$BT/aapt2" link \
+            --manifest apk_build/AndroidManifest.xml \
+            -I "$PLATFORM_JAR" \
+            -o apk_build/unaligned.apk
+
+          (cd apk_build && zip -u -0 unaligned.apk lib/arm64-v8a/libmain.so)
+          "$BT/zipalign" -f 4 apk_build/unaligned.apk apk_build/aligned.apk
+
+          keytool -genkeypair -v \
+            -keystore /tmp/debug.keystore \
+            -storepass android -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=THE MKz Studio,O=SF Vice City,C=PK"
+
+          "$BT/apksigner" sign \
+            --ks /tmp/debug.keystore \
+            --ks-pass pass:android --key-pass pass:android \
+            --out sf-vice-city-3d.apk \
+            apk_build/aligned.apk
+
+          ls -lh sf-vice-city-3d.apk
+
+      - name: Upload Installable Android APK
+        uses: actions/upload-artifact@v4
         with:
-          name: sf-vice-city-linux-cli
-          path: sf_vice_city_cli
+          name: sf-vice-city-3d-apk
+          path: sf-vice-city-3d.apk
