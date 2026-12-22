@@ -51,7 +51,7 @@ static constexpr float DAY_DURATION_SEC = 1800.0f;
 static constexpr float SPLASH_DURATION  = 5.0f;
 
 enum GameMode   { MODE_WALK = 0, MODE_DRIVE = 1, MODE_FLY = 2 };
-enum CameraMode { CAM_CHASE = 0, CAM_CLOSE = 1, CAM_HOOD = 2, CAM_SIDE = 3, CAM_DRONE = 4, CAM_COUNT = 5 };
+enum GameCamMode { CAM_CHASE = 0, CAM_CLOSE = 1, CAM_HOOD = 2, CAM_SIDE = 3, CAM_DRONE = 4, CAM_COUNT = 5 };
 enum WeaponType { WEP_FIST = 0, WEP_9MM = 1, WEP_AK47 = 2, WEP_COUNT = 3 };
 
 struct TouchInput {
@@ -506,7 +506,7 @@ int main() {
     }
 
     float splashTimer = 0.0f, gameTime = 0.0f, dayClock = (16.5f / 24.0f) * DAY_DURATION_SEC;
-    GameMode mode = MODE_WALK; CameraMode camMode = CAM_CHASE; WeaponType weapon = WEP_9MM;
+    GameMode mode = MODE_WALK; GameCamMode camMode = CAM_CHASE; WeaponType weapon = WEP_9MM;
     int ammo[WEP_COUNT] = { -1, 180, 300 };
 
     Vector3 playerPos{ WALK_SIDE_X, 0.0f, -6.0f };
@@ -581,7 +581,7 @@ int main() {
                       : (mode == MODE_FLY ? Vector2{ (float)sw - 68.0f * uiScale, (float)sh - 210.0f * uiScale }
                                           : Vector2{ aimC.x - 108.0f * uiScale, aimC.y - 108.0f * uiScale });
 
-        if (btnCam.JustPressed(touch.DownInRect(camRect) || IsKeyPressed(KEY_C))) camMode = (CameraMode)((camMode + 1) % CAM_COUNT);
+        if (btnCam.JustPressed(touch.DownInRect(camRect) || IsKeyPressed(KEY_C))) camMode = (GameCamMode)((camMode + 1) % CAM_COUNT);
         if (mode == MODE_WALK) { if (btnPhone.JustPressed(touch.DownInRect(phoneRect) || IsKeyPressed(KEY_P))) phoneOpen = !phoneOpen; }
         else phoneOpen = false;
 
